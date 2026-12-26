@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Company Story</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="#top"><span class="logo"></span>Company Story</a>
+  <nav aria-label="Sections"><a href="#summary">Summary</a><a href="#performance">Charts</a><a href="#story">Story</a><a href="#quality">Data quality</a><a href="#method">Method</a></nav>
+  <label class="button">Upload JSON<input type="file" id="fileInput" accept=".json,application/json"></label>
+</header>
+<main id="top">
+  <p id="status" class="status" role="status">Loading sample data…</p>
+  <div id="overview" hidden>
+    <section class="hero">
+      <div>
+        <h1 id="companyName"></h1>
+        <p id="meta" class="muted"></p>
+        <p id="story-intro" class="lead"></p>
+        <p id="dataNote" class="muted small"></p>
+      </div>
+      <aside id="trust" class="trust"></aside>
+    </section>
+    <section id="summary" class="ledger" aria-label="Summary"></section>
+    <section id="performance">
+      <div class="head"><h2>Revenue and profit</h2><p id="chartNote" class="muted small"></p></div>
+      <div class="charts">
+        <figure><figcaption>Revenue</figcaption><div><canvas id="revenueChart" role="img" aria-label="Revenue by year, figures listed in the story below"></canvas></div></figure>
+        <figure><figcaption>Profit and loss</figcaption><div><canvas id="profitChart" role="img" aria-label="Profit by year, figures listed in the story below"></canvas></div></figure>
+      </div>
+    </section>
+    <section id="story">
+      <div class="head"><h2>The story, year by year</h2><button type="button" id="order" class="chip">Show newest first</button></div>
+      <ol id="years" class="years"></ol>
+    </section>
+    <section id="quality">
+      <div class="head"><h2>Data investigation</h2><div id="filters" class="filters"></div></div>
+      <p class="muted">These findings describe the supplied data. None of them is a finding of wrongdoing by the company.</p>
+      <ul id="issues" class="issues"></ul>
+    </section>
+    <section id="method">
+      <div class="head"><h2>Method and limits</h2></div>
+      <p>Amounts are converted to lakhs. Identical records are counted once, and the latest filed accounts are used for each year. Margin is profit divided by revenue. Missing values are never treated as zero. A revenue change of 10 times or more is flagged, a simple rule that can miss errors. This page does not verify filings and is not legal or financial advice.</p>
+    </section>
+    <p id="recordSummary" class="muted small"></p>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
