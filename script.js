@@ -155,9 +155,9 @@ function analyse(filings) {
   }
 
   const returns = new Set(records.filter((r) => r.form === "Annual return").map((r) => r.financial_year));
-  const noReturn = years.filter((y) => !y.gap && !returns.has(y.year)).map((y) => y.year);
-  if (noReturn.length) add("Missing information", "Annual returns not in this data", noReturn.join(", ") + ".");
-  if (missing.length) add("Missing information", "No accounts for some years", `${missing.join(", ")}. Shown as a gap, not zero.`);
+  const noReturn = years.filter((y) => !returns.has(y.year)).map((y) => y.year);
+  if (noReturn.length) add("Missing information", "Annual returns not in this data", `No annual return filing is present in the supplied dataset for FY ${noReturn.join(", ")}.`);
+  if (missing.length) add("Missing information", "No accounts for some years", `Accounts for FY ${missing.join(", ")} are not present in the supplied dataset.`);
   if (badAccounts.length) add("Needs verification", "Accounts with no usable year", `IDs: ${idList(badAccounts)}.`, idList(badAccounts));
   if (incomplete.length) add("Needs verification", "Revenue, profit or unit is unusable", `IDs: ${idList(incomplete)}.`, idList(incomplete));
   if (revised.length) add("Handled", "More than one set of accounts", revised.join("; ") + ". The latest filing is used.", idList(accounts.filter((a) => accounts.some((b) => b !== a && b.financial_year === a.financial_year))));
@@ -247,6 +247,8 @@ function showStory(records, years, filings) {
     if (y.revised) tags.append(el("span", "Revised filing used"));
     y.events.sort((a, b) => a.filed.localeCompare(b.filed));
     tags.append(...y.events.map((r) => el("span", `${eventText(r)} (filed ${formatDate(r.filed)})`)));
+    const numbers = new Set(y.events.map((r) => loanRefs.get(String(r.id))).filter(Boolean));
+    tags.append(...[...numbers].map(findingLink));
     const body = el("div");
     body.append(top, tags, originals(y, filings));
     node.append(el("h3", y.year), body);
@@ -305,7 +307,17 @@ function evidence(issue, records, years) {
   return "";
 }
 
+const loanRefs = new Map(); // filing id -> finding number
+
+function findingLink(number) {
+  const link = el("a", `See finding ${number}`, "ref");
+  link.href = `#finding-${number}`;
+  link.onclick = () => byId("filters").children[0].click(); // show it even if filtered out
+  return link;
+}
+
 function showIssues(issues, records, years) {
+  loanRefs.clear();
   const rank = { High: 0, Medium: 1, Low: 2 };
   const info = (i) => META[i.title] || ["High", "The record may be unreadable or incomplete.", "Not guessed or filled in."];
   const sorted = [...issues].sort((a, b) => rank[info(a)[0]] - rank[info(b)[0]]);
@@ -313,11 +325,19 @@ function showIssues(issues, records, years) {
     const [severity, why, handled] = info(issue);
     const item = el("li", "", severity), head = el("div", "", "tagline"), ids = el("div", "", "ids");
     item.dataset.type = issue.type;
+    item.id = `finding-${String(index + 1).padStart(2, "0")}`;
+    if (issue.title === "Loan repaid before it was registered") {
+      for (const id of issue.ids.split(", ")) loanRefs.set(id, String(index + 1).padStart(2, "0"));
+    }
     head.append(el("span", `Finding ${String(index + 1).padStart(2, "0")}`), el("span", LABELS[issue.type], "class"), el("span", `${severity} severity`, "sev"));
-    ids.append(el("small", "Filing IDs"), ...(issue.ids ? issue.ids.split(", ").map((id) => el("code", id)) : [el("span", "None: no filing in this data")]));
+    if (issue.ids) ids.append(el("small", "Filing IDs"), ...issue.ids.split(", ").map((id) => el("code", id)));
+    else {
+      const kind = issue.title === "Annual returns not in this data" ? "annual return" : "account";
+      ids.append(el("span", `Filing reference: no ${kind} filing found in the supplied dataset for the period listed`));
+    }
     const facts = el("dl");
     facts.append(el("dt", "What was found"), el("dd", issue.detail), el("dt", "Why it matters"), el("dd", why), el("dt", "How it was handled"), el("dd", handled));
-    item.append(head, el("h3", issue.title), ids, facts, evidence(issue, records, years));
+    item.append(head, el("h3", issue.title === "No accounts for some years" ? `Missing accounts: FY ${years.filter((y) => y.gap).map((y) => y.year).join(", ")}` : issue.title), ids, facts, evidence(issue, records, years));
     return item;
   }));
 
@@ -402,6 +422,24 @@ function showCharts(years) {
 }
 
 // ---------- Original filings for one year ----------
+const LABELS_BY_KEY = { capital_inr: "Capital", amount_inr: "Amount", raised_inr: "Amount raised", financial_year: "Financial year" };
+const rupees = (n) => `${n < 0 ? "−" : ""}₹${Math.abs(n).toLocaleString("en-IN")}`;
+
+// Only known money fields get a rupee sign. IDs, years and counts do not.
+function readable(key, value, record) {
+  if (value === null || value === "") return "Not given";
+  if (Array.isArray(value)) return value.map((v) => readable("", v, record)).join(", ");
+  if (typeof value === "object") return Object.entries(value).map(([k, v]) => `${k}: ${readable("", v, record)}`).join(", ");
+  if (typeof value !== "number") return String(value);
+  if (key.endsWith("_inr")) return rupees(value);
+  if (key === "revenue" || key === "profit") {
+    if (record.unit === "rupees") return rupees(value);
+    const unit = { lakhs: "lakh", crores: "crore" }[record.unit];
+    if (unit) return `${value < 0 ? "−" : ""}₹${Math.abs(value).toLocaleString("en-IN")} ${unit}`;
+  }
+  return key === "shares" || key === "shareholders" ? value.toLocaleString("en-IN") : String(value);
+}
+
 function originals(y, filings) {
   const box = el("details", "", "source"), seen = new Set();
   const rows = filings.filter((r) => {
@@ -421,10 +459,11 @@ function originals(y, filings) {
       if (k === "id" || k === "form") continue;
       if (k === "filed") {
         const written = v === cleanDate(v) ? "" : ` (written in the file as ${v})`;
-        facts.append(el("dt", k), el("dd", formatDate(v) + written));
+        facts.append(el("dt", "Filed"), el("dd", formatDate(v) + written));
         continue;
       }
-      facts.append(el("dt", k.replaceAll("_", " ")), el("dd", v === null ? "not given" : typeof v === "object" ? JSON.stringify(v) : String(v)));
+      const label = LABELS_BY_KEY[k] || k.charAt(0).toUpperCase() + k.slice(1).replaceAll("_", " ");
+      facts.append(el("dt", label), el("dd", readable(k, v, r)));
     }
     record.append(facts);
     box.append(record);
@@ -481,10 +520,10 @@ function showOverview(result) {
   cards[3].append(split);
 
   showTrust(issues);
+  showIssues(issues, records, years); // first, so the story knows finding numbers
   showStory(records, years, result.filings);
   overview.hidden = false; // charts need a visible box
   showCharts(years);
-  showIssues(issues, records, years);
 
   let summary = `${result.filings.length} filing records read. Files are processed in your browser.`;
   if (result.skipped > 0) summary += ` ${result.skipped} skipped because id or form was missing.`;

@@ -161,3 +161,8 @@ html{scroll-padding-top:110px}main{padding-top:8px}
 .trust{padding:10px 12px}.trust h3{font-size:14px}.trust ul{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;margin:4px 0}.trust li{font-size:12px;padding:3px 0}.trust a{font-size:13px}
 .ledger{grid-template-columns:1fr 1fr;gap:8px}.metric,.metric:nth-child(n){padding:10px 12px}.metric strong,.metric b{font-size:1.3rem}.metric span,.metric small{font-size:12px}.spark,.split{height:22px;padding-top:6px}
 }
+
+/* v7: readable filings and finding references */
+.record dt{text-transform:none}.record dd{text-align:left;font-size:14px;font-weight:600}
+.events .ref{display:inline-block;font-size:13px;font-weight:600;color:var(--blue);text-decoration:underline;text-underline-offset:3px;align-self:center}
+.issues li:target{border-color:var(--blue);box-shadow:0 0 0 3px #2457a633}
