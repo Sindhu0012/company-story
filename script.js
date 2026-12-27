@@ -48,6 +48,14 @@ function parseFilings(text) {
   };
 }
 
+let toastTimer;
+function showToast(message) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toast.textContent = ""), 3000);
+}
+
 function showStatus(message, isError = false) {
   statusBox.textContent = message;
   statusBox.classList.toggle("error", isError);
@@ -62,6 +70,15 @@ function cleanDate(text) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(value);
   return !isNaN(date) && date.toISOString().startsWith(value) ? value : null;
+}
+
+// For display only. The stored JSON value is never changed.
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+function formatDate(text) {
+  const iso = cleanDate(text);
+  if (!iso) return String(text ?? "not given");
+  const [year, month, day] = iso.split("-").map(Number);
+  return `${day} ${MONTHS[month - 1]} ${year}`;
 }
 
 // Missing or non-number values stay null. They never become zero.
@@ -89,8 +106,8 @@ function analyse(filings) {
     if (seen.has(key)) duplicates.push(raw);
     else { seen.add(key); records.push(copy); }
   }
-  if (duplicates.length) add("Confirmed", "Duplicate records removed", `IDs: ${idList(duplicates)}. An identical copy was counted only once.`, idList(duplicates));
-  if (oddDates.length) add("Handled", "Different date format", `IDs: ${idList(oddDates)}. Read as day/month/year.`, idList(oddDates));
+  if (duplicates.length) add("Confirmed", "Duplicate record counted once", `${idList(duplicates)} appears more than once with identical values.`, idList(duplicates));
+  if (oddDates.length) add("Handled", "Different date format", oddDates.map((r) => `${r.id} writes its date as "${r.filed}", read as ${formatDate(r.filed)}.`).join(" "), idList(oddDates));
   if (badDates.length) add("Needs verification", "Missing or unreadable date", `IDs: ${idList(badDates)}.`, idList(badDates));
 
   // 2. One set of accounts per year: the latest filed wins
@@ -123,7 +140,7 @@ function analyse(filings) {
     years.push(item);
   }
 
-  if (jumps.length) add("Needs verification", "Revenue changes by 10 times or more", `${jumps.join("; ")}. The unit may be wrong. The value is shown as filed.`, jumps.join("; ").match(/\(([^,]+),/g).map((m) => m.slice(1, -1)).join(", "));
+  if (jumps.length) add("Needs verification", "Revenue changes by 10 times or more", `${jumps.join("; ")}. The unit may be wrong. Revenue and profit are both shown as filed.`, jumps.join("; ").match(/\(([^,]+),/g).map((m) => m.slice(1, -1)).join(", "));
 
   // 3. A repayment filed before the matching loan registration
   const loanKey = (r) => `${r.lender}|${r.amount_inr}`;
@@ -134,7 +151,7 @@ function analyse(filings) {
   }
   for (const r of records.filter((r) => r.form === "Loan repaid")) {
     const loan = registered.get(loanKey(r));
-    if (loan && r.filed < loan.filed) add("Needs verification", "Loan repaid before it was registered", `IDs: ${r.id} (filed ${r.filed}) and ${loan.id} (filed ${loan.filed}).`, `${r.id}, ${loan.id}`);
+    if (loan && r.filed < loan.filed) add("Needs verification", "Loan repaid before it was registered", `Repayment ${r.id} was filed ${formatDate(r.filed)}. Registration ${loan.id} was filed later, on ${formatDate(loan.filed)}.`, `${r.id}, ${loan.id}`);
   }
 
   const returns = new Set(records.filter((r) => r.form === "Annual return").map((r) => r.financial_year));
@@ -145,7 +162,7 @@ function analyse(filings) {
   if (incomplete.length) add("Needs verification", "Revenue, profit or unit is unusable", `IDs: ${idList(incomplete)}.`, idList(incomplete));
   if (revised.length) add("Handled", "More than one set of accounts", revised.join("; ") + ". The latest filing is used.", idList(accounts.filter((a) => accounts.some((b) => b !== a && b.financial_year === a.financial_year))));
   const units = [...new Set(accounts.map((r) => r.unit))];
-  if (units.length > 1) add("Handled", "Different money units", `${units.join(", ")} converted to a common unit.`, idList(accounts));
+  if (units.length > 1) add("Handled", "Different money units", `Amounts are filed in ${units.join(", ")}.`, idList(accounts));
 
   return { records, years, issues };
 }
@@ -191,12 +208,13 @@ function eventText(r) {
 function changeNote(y, previous, firstYear) {
   if (y.flag) return "⚠ Unit needs checking. Not compared.";
   if (y.revenue === null) return "Revenue not available";
+  if (previous && !previous.gap && previous.year === firstYear) return `No % shown: ${firstYear} was likely a part year`;
   if (!previous) return "No earlier year to compare";
   if (previous.gap) return `Not compared: ${previous.year} accounts missing`;
   if (previous.flag) return `Not compared: ${previous.year} under review`;
   if (!(previous.revenue > 0)) return "No comparable revenue";
   const change = ((y.revenue - previous.revenue) / previous.revenue) * 100;
-  return `${change < 0 ? "▼" : "▲"} ${Math.abs(change).toFixed(1)}% vs ${previous.year}${previous.year === firstYear ? " (first, possibly short, year)" : ""}`;
+  return `${change < 0 ? "▼" : "▲"} ${Math.abs(change).toFixed(1)}% vs ${previous.year}`;
 }
 
 function figure(label, value, note, tone = "") {
@@ -223,12 +241,12 @@ function showStory(records, years, filings) {
     if (y.gap) top.append(figure("Accounts", "Missing", "No accounts for this year in the data. This is not zero."));
     else top.append(
       figure("Revenue", money(y.revenue), changeNote(y, previous, firstYear)),
-      figure(y.profit < 0 ? "Loss" : "Profit", money(y.profit), `Filing ${y.id}`, y.profit === null ? "" : y.profit < 0 ? "bad" : "good"));
+      figure(y.profit < 0 ? "Loss" : "Profit", money(y.profit), y.flag ? `⚠ Unit needs checking. Filing ${y.id}` : `Filing ${y.id}`, y.flag ? "warn" : y.profit === null ? "" : y.profit < 0 ? "bad" : "good"));
     const tags = el("div", "", "events");
     if (y.flag) tags.append(el("span", "Unit under review", "amber"));
     if (y.revised) tags.append(el("span", "Revised filing used"));
     y.events.sort((a, b) => a.filed.localeCompare(b.filed));
-    tags.append(...y.events.map((r) => el("span", `${eventText(r)} (filed ${r.filed})`)));
+    tags.append(...y.events.map((r) => el("span", `${eventText(r)} (filed ${formatDate(r.filed)})`)));
     const body = el("div");
     body.append(top, tags, originals(y, filings));
     node.append(el("h3", y.year), body);
@@ -249,7 +267,7 @@ function showStory(records, years, filings) {
 
 // Severity, why it matters, what the app did.
 const META = {
-  "Duplicate records removed": ["Medium", "Counting a filing twice can distort totals.", "Counted once. Both copies stay visible under the year."],
+  "Duplicate record counted once": ["Medium", "Counting a filing twice can distort totals.", "Counted once. Both copies stay visible under the year."],
   "Different date format": ["Low", "Mixed formats can sort or read wrongly.", "Read successfully as day/month/year and converted for processing. The original is kept. If both day and month were 12 or less, check the source."],
   "Revenue changes by 10 times or more": ["High", "Trends and comparisons may be badly wrong.", "Shown as reported, flagged, and not used for comparisons."],
   "Loan repaid before it was registered": ["High", "The loan history cannot be relied on as it stands.", "Both filings shown. No loan status is assumed."],
@@ -278,7 +296,7 @@ function evidence(issue, records, years) {
   if (issue.title === "Loan repaid before it was registered") {
     const ids = issue.ids.split(", ");
     const found = records.filter((r) => ids.includes(String(r.id))).sort((a, b) => a.filed.localeCompare(b.filed));
-    return exhibit(found.map((r) => [`Filed ${r.filed}`, `${r.form} (${r.id})`, r.form === "Loan repaid"]));
+    return exhibit(found.map((r) => [`Filed ${formatDate(r.filed)}`, `${r.form} (${r.id})`, r.form === "Loan repaid"]));
   }
   if (issue.title === "Revenue changes by 10 times or more") {
     const near = years.filter((y, i) => y.flag || years[i - 1]?.flag || years[i + 1]?.flag);
@@ -342,7 +360,7 @@ const barLabels = {
     const { ctx } = chart, flat = chart.options.indexAxis === "y";
     const scale = chart.scales[flat ? "x" : "y"], zero = scale.getPixelForValue(0);
     ctx.save();
-    ctx.font = "600 12px Inter, sans-serif";
+    ctx.font = `600 ${flat ? 13 : 14}px Inter, sans-serif`;
     ctx.textBaseline = "middle";
     chart.getDatasetMeta(0).data.forEach((bar, i) => {
       const value = chart.data.datasets[0].data[i], down = value < 0;
@@ -366,10 +384,10 @@ function showCharts(years) {
     : "Amber outline: unit under review. “No data” is not zero.";
   if (typeof Chart === "undefined") return;
   const flat = phone.matches;
-  const labels = years.map((y) => y.flag ? `${y.year} ⚠` : y.year);
+  const labels = years.map((y) => y.flag ? [y.year, "⚠ Check unit"] : y.year);
   for (const [canvas, key] of [["revenueChart", "revenue"], ["profitChart", "profit"]]) {
-    const valueAxis = { grace: "18%", grid: { color: "#EEE9DF" }, border: { display: false }, ticks: { font: { size: 12 } }, title: { display: true, text: "₹ lakh" } };
-    const nameAxis = { grid: { display: false }, ticks: { font: { size: 13, weight: 600 } } };
+    const valueAxis = { grace: "18%", grid: { color: "#EEE9DF" }, border: { display: false }, ticks: { font: { size: 13 } }, title: { display: true, text: "₹ lakh", font: { size: 14 } } };
+    const nameAxis = { grid: { display: false }, ticks: { font: { size: flat ? 13 : 15, weight: 600 } } };
     charts.push(new Chart(byId(canvas), {
       type: "bar",
       data: { labels, datasets: [{ data: years.map((y) => y[key] ?? null), minBarLength: 6, borderRadius: 5, maxBarThickness: 56,
@@ -377,7 +395,7 @@ function showCharts(years) {
         borderColor: "#B57A0A", borderWidth: years.map((y) => y.flag ? 2 : 0) }] },
       plugins: [barLabels],
       options: { indexAxis: flat ? "y" : "x", maintainAspectRatio: false, animation: false, layout: { padding: { right: flat ? 24 : 0 } },
-        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${money(c.raw)}, filing ${years[c.dataIndex].id}` } } },
+        plugins: { legend: { display: false }, tooltip: { titleFont: { size: 14 }, bodyFont: { size: 14 }, padding: 12, callbacks: { label: (c) => `${money(c.raw)}, filing ${years[c.dataIndex].id}${years[c.dataIndex].flag ? " (unit under review)" : ""}` } } },
         scales: flat ? { x: valueAxis, y: nameAxis } : { x: nameAxis, y: valueAxis } }
     }));
   }
@@ -401,6 +419,11 @@ function originals(y, filings) {
     record.append(el("b", `${r.id}: ${r.form}`), el("small", note));
     for (const [k, v] of Object.entries(r)) {
       if (k === "id" || k === "form") continue;
+      if (k === "filed") {
+        const written = v === cleanDate(v) ? "" : ` (written in the file as ${v})`;
+        facts.append(el("dt", k), el("dd", formatDate(v) + written));
+        continue;
+      }
       facts.append(el("dt", k.replaceAll("_", " ")), el("dd", v === null ? "not given" : typeof v === "object" ? JSON.stringify(v) : String(v)));
     }
     record.append(facts);
@@ -421,7 +444,7 @@ function showOverview(result) {
   byId("companyName").textContent = result.company;
   byId("dataNote").textContent = result.note;
   const start = records.find((r) => r.form === "Incorporation");
-  byId("meta").textContent = start ? `Incorporation filed ${start.filed}` : "Incorporation filing not in this data";
+  byId("meta").textContent = start ? `Incorporation filed ${formatDate(start.filed)}` : "Incorporation filing not in this data";
 
   const usable = filed.filter((y) => y.revenue !== null && !y.flag);
   const first = usable[0], last = usable[usable.length - 1];
@@ -429,7 +452,7 @@ function showOverview(result) {
   let intro = first ? `Reported revenue was ${money(first.revenue)} in ${first.year}` : "No usable revenue figures were found";
   if (first && first !== last) intro += ` and ${money(last.revenue)} in ${last.year}`;
   intro += losses.length ? `. Losses were reported in ${losses.join(" and ")}.` : ".";
-  byId("story-intro").textContent = intro;
+  byId("story-intro").textContent = intro.replace(/(\d{4})-(\d{2})/g, "$1\u2011$2"); // keep years on one line
 
   byId("summary").replaceChildren(
     metric("Latest revenue", money(revenue), caption),
@@ -473,13 +496,14 @@ function showOverview(result) {
 async function load(getText, sourceName) {
   const thisLoad = ++latestLoad;
   overview.hidden = true; // never leave old results beside a new error
-  showStatus(`Reading ${sourceName}…`);
+  showStatus(`Loading ${sourceName}…`);
 
   try {
     const result = parseFilings(await getText());
     if (thisLoad !== latestLoad) return;
     showOverview(result);
-    showStatus(`Loaded ${sourceName}.`);
+    showStatus("");
+    if (sourceName !== "sample data") showToast(`${sourceName} loaded`);
   } catch (error) {
     if (thisLoad !== latestLoad) return;
     showStatus(error.message, true);

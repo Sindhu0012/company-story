@@ -29,6 +29,7 @@
     <section id="summary" class="ledger" aria-label="Summary"></section>
     <section id="performance">
       <div class="head"><h2>Revenue and profit</h2><p id="chartNote" class="muted small"></p></div>
+      <p class="legend"><span class="k-rev">Revenue</span><span class="k-pro">Profit</span><span class="k-loss">Loss</span><span class="k-check">Unit under review</span></p>
       <div class="charts">
         <figure><figcaption>Revenue</figcaption><div><canvas id="revenueChart" role="img" aria-label="Revenue by year, figures listed in the story below"></canvas></div></figure>
         <figure><figcaption>Profit and loss</figcaption><div><canvas id="profitChart" role="img" aria-label="Profit by year, figures listed in the story below"></canvas></div></figure>
@@ -50,6 +51,7 @@
     <p id="recordSummary" class="muted small"></p>
   </div>
 </main>
+  <div id="toast" class="toast" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="script.js"></script>
 </body>
